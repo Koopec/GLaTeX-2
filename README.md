@@ -1,3 +1,5 @@
+<img src="docs/icon.png" width="96" alt="GLaTeX 2 logo">
+
 # GLaTeX 2
 
 Write LaTeX in Google Docs and compile it to PDF in your browser. There is no server and nothing to install.
