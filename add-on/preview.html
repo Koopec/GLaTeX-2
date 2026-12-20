@@ -15,7 +15,16 @@
       #toolbar button:hover { background: #555; }
       #toolbar button:disabled { opacity: 0.4; cursor: default; }
       #docName { margin-left: 8px; font-weight: bold; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-      #status { margin-left: auto; padding-left: 8px; font-size: 11px; white-space: nowrap; }
+      #status { padding-left: 8px; font-size: 11px; white-space: nowrap; }
+      #search { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+      #searchBox {
+        width: 150px; height: 26px; box-sizing: border-box; padding: 0 10px; border: 0; border-radius: 13px;
+        background: #555; color: #fff; font: inherit; font-size: 12px; outline: none;
+      }
+      #searchBox::placeholder { color: #bbb; }
+      #searchBox:focus { background: #666; }
+      #searchCount { min-width: 34px; font-size: 11px; text-align: center; opacity: 0.85; }
+      #toolbar #search button { width: 26px; height: 26px; border-radius: 13px; font-size: 12px; }
 
       #errors {
         display: none; max-height: 40%; overflow: auto; margin: 0; padding: 8px;
@@ -25,7 +34,12 @@
       #errors b { font-family: sans-serif; }
 
       #viewport { flex: 1; overflow: auto; padding: 8px; background: #e8e8e8; }
-      #viewport canvas { display: block; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+      #viewport .page { position: relative; margin: 0 auto 8px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.3); }
+      #viewport canvas { display: block; }
+      /* Search matches, drawn over the page */
+      .hits { position: absolute; inset: 0; pointer-events: none; }
+      .hit { position: absolute; border-radius: 2px; background: rgba(255, 200, 0, 0.45); mix-blend-mode: multiply; }
+      .hit.current { background: rgba(255, 120, 0, 0.75); }
       #placeholder { color: #666; text-align: center; margin: 40px 8px; }
       #highlightStatus { font-size: 11px; opacity: 0.7; white-space: nowrap; }
 
@@ -34,7 +48,7 @@
       body.dark #toolbar { background: #252526; }
       body.dark #placeholder { color: #999; }
       body.dark #errors { background: #3b1d1d; color: #f2b8b5; border-bottom-color: #5c2b29; }
-      body.dark #viewport canvas { box-shadow: 0 1px 6px rgba(0,0,0,0.8); }
+      body.dark #viewport .page { box-shadow: 0 1px 6px rgba(0,0,0,0.8); }
     </style>
   </head>
   <body>
@@ -47,6 +61,12 @@
         <button id="btnTheme" title="Switch the Doc between light and dark theme" disabled>&#9790;</button>
         <span id="docName"></span>
         <span id="highlightStatus"></span>
+        <span id="search">
+          <input id="searchBox" type="search" placeholder="Search PDF (Ctrl+F)" aria-label="Search in the PDF" autocomplete="off">
+          <span id="searchCount"></span>
+          <button id="btnPrev" title="Previous match (Shift+Enter)" disabled>&#8593;</button>
+          <button id="btnNext" title="Next match (Enter / F3)" disabled>&#8595;</button>
+        </span>
         <span id="status">Loading compiler…</span>
       </div>
       <pre id="errors"></pre>
@@ -417,6 +437,7 @@
         const avail = viewport.clientWidth - 16;
         const dpr = window.devicePixelRatio || 1;
         const frag = document.createDocumentFragment();
+        const views = [];
         for (let n = 1; n <= pdf.numPages; n++) {
           const page = await pdf.getPage(n);
           const base = page.getViewport({ scale: 1 });
@@ -429,10 +450,20 @@
           canvas.style.width = (vp.width / dpr) + 'px';
           canvas.style.height = (vp.height / dpr) + 'px';
           await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-          frag.appendChild(canvas);
+          const box = document.createElement('div');
+          box.className = 'page';
+          box.style.width = canvas.style.width;
+          const layer = document.createElement('div');
+          layer.className = 'hits';
+          box.append(canvas, layer);
+          frag.appendChild(box);
+          const items = (await page.getTextContent()).items.filter(it => 'str' in it);
+          views.push({ layer, items, viewport: page.getViewport({ scale: fit * zoom }), ...indexPageText(items) });
         }
         viewport.replaceChildren(frag);
+        pageViews = views;
         viewport.scrollTop = scrollRatio * viewport.scrollHeight; // keep position across recompiles
+        if ($('searchBox').value.trim()) runSearch(false);       // keep the search (and its place)
       } finally {
         task.destroy();
       }
@@ -442,6 +473,114 @@
       zoom = Math.min(4, Math.max(0.25, z));
       renderPdf();
     }
+
+    // ---------- Search in the PDF ----------
+    // pdf.js gives each page's text as items (runs of text with a position). The page's text is
+    // joined into one lower-case string with single spaces, remembering for every character which
+    // item and character it came from, so a match can be drawn over the page.
+    let pageViews = [];        // per page: { layer, items, viewport, text, map }
+    let matches = [];          // { page, start, end, els }
+    let current = -1;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = '100px serif';
+
+    function indexPageText(items) {
+      let text = '';
+      const map = [];          // map[i] = [item index, character index in item.str]
+      items.forEach((item, k) => {
+        for (let c = 0; c < item.str.length; c++) {
+          let ch = item.str[c];
+          if (/\s/.test(ch)) { if (!text || text.endsWith(' ')) continue; ch = ' '; }
+          const lower = ch.toLowerCase();
+          text += lower.length === 1 ? lower : ch;
+          map.push([k, c]);
+        }
+        if (item.hasEOL && text && !text.endsWith(' ')) { text += ' '; map.push([k, item.str.length]); }
+      });
+      return { text, map };
+    }
+
+    function runSearch(fromStart) {
+      const query = $('searchBox').value.replace(/\s+/g, ' ').trim().toLowerCase();
+      const keep = current;
+      matches = [];
+      pageViews.forEach((view, p) => {
+        view.layer.replaceChildren();
+        if (!query) return;
+        for (let i = view.text.indexOf(query); i >= 0; i = view.text.indexOf(query, i + query.length)) {
+          matches.push({ page: p, start: i, end: i + query.length, els: [] });
+        }
+      });
+      matches.forEach(drawMatch);
+      current = !matches.length ? -1 : fromStart ? 0 : Math.min(Math.max(keep, 0), matches.length - 1);
+      showCurrent(fromStart);
+    }
+
+    // One highlight box per text item the match covers.
+    function drawMatch(m) {
+      const view = pageViews[m.page];
+      const parts = new Map();   // item index -> [from, to]
+      for (let i = m.start; i < m.end; i++) {
+        const [k, c] = view.map[i];
+        if (c >= view.items[k].str.length) continue;   // the space added at a line end
+        const part = parts.get(k);
+        if (part) part[1] = c + 1; else parts.set(k, [c, c + 1]);
+      }
+      for (const [k, [from, to]] of parts) {
+        const item = view.items[k];
+        const t = pdfjsLib.Util.transform(view.viewport.transform, item.transform);
+        const size = Math.hypot(t[2], t[3]);              // font size on screen
+        const width = item.width * view.viewport.scale;   // whole item on screen
+        // Where the matched characters start and end inside the item, as a share of its width
+        // (measured in a similar font: the PDF's own font metrics are not available here).
+        const all = measure.measureText(item.str).width || 1;
+        const a = measure.measureText(item.str.slice(0, from)).width / all;
+        const b = measure.measureText(item.str.slice(0, to)).width / all;
+        const el = document.createElement('div');
+        el.className = 'hit';
+        el.style.left = (t[4] + a * width - 1) + 'px';
+        el.style.top = (t[5] - size * 0.85) + 'px';
+        el.style.width = Math.max((b - a) * width + 2, 3) + 'px';
+        el.style.height = (size * 1.1) + 'px';
+        view.layer.appendChild(el);
+        m.els.push(el);
+      }
+    }
+
+    function showCurrent(scroll) {
+      matches.forEach((m, i) => m.els.forEach(el => el.classList.toggle('current', i === current)));
+      const query = $('searchBox').value.trim();
+      $('searchCount').textContent = !query ? '' : matches.length ? `${current + 1}/${matches.length}` : '0/0';
+      $('btnPrev').disabled = $('btnNext').disabled = matches.length < 2;
+      if (scroll && current >= 0 && matches[current].els[0]) {
+        matches[current].els[0].scrollIntoView({ block: 'center', inline: 'nearest' });
+      }
+    }
+
+    function stepMatch(delta) {
+      if (!matches.length) return;
+      current = (current + delta + matches.length) % matches.length;
+      showCurrent(true);
+    }
+
+    let searchTimer = null;
+    $('searchBox').addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => { searchTimer = null; runSearch(true); }, 150);
+    });
+    $('searchBox').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        if (searchTimer) { clearTimeout(searchTimer); searchTimer = null; runSearch(true); }
+        else stepMatch(e.shiftKey ? -1 : 1);
+      } else if (e.key === 'Escape') {
+        $('searchBox').value = '';
+        runSearch(true);
+        $('searchBox').blur();
+      }
+    });
+    $('btnPrev').onclick = () => stepMatch(-1);
+    $('btnNext').onclick = () => stepMatch(1);
 
     function download() {
       if (!lastPdf) return;
@@ -504,8 +643,10 @@
     $('btnZoomIn').onclick = () => setZoom(zoom + 0.25);
     $('btnDownload').onclick = download;
     window.addEventListener('keydown', e => {
+      if (e.key === 'F3') { e.preventDefault(); stepMatch(e.shiftKey ? -1 : 1); return; }
       if (!(e.ctrlKey || e.metaKey)) return;
       const k = e.key.toLowerCase();
+      if (k === 'f') { e.preventDefault(); $('searchBox').focus(); $('searchBox').select(); return; }
       if (k === 's' || k === 'enter') { e.preventDefault(); compile(); }
       else if (k === 'd') { e.preventDefault(); download(); }
       else if (k === '-') { e.preventDefault(); setZoom(zoom - 0.25); }

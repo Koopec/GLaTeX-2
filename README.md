@@ -60,6 +60,7 @@ GLaTeX 2 is a container-bound Apps Script project. The files are in [`add-on/`](
   | Compile | Ctrl+S or Ctrl+Enter |
   | Download | Ctrl+D |
   | Zoom | Ctrl+− and Ctrl++ |
+  | Search the PDF | Ctrl+F, then Enter / Shift+Enter (or F3) for the next / previous match, Esc to clear |
 
 - The ☾/☀ button in the preview, or **Light theme** / **Dark theme** in the menu, switches the Doc's theme.
 
