@@ -48,10 +48,7 @@ var MAIN_FILE = 'glatex-main.tex';   // name of the main tab's text in the compi
 function getProject(docId, known) {
   var doc = DocumentApp.openById(docId);
   var tabs = documentTabs(doc);
-  var main = tabs[0];
-  for (var i = 0; i < tabs.length; i++) {
-    if (/\\documentclass\b/.test(stripComments(tabs[i].text))) { main = tabs[i]; break; }
-  }
+  var main = mainTab(tabs);
   var ctx = {
     docId: docId, known: known || {}, tabs: tabs, main: main,
     files: {}, labels: {}, missing: [], seen: {},
@@ -85,6 +82,14 @@ function documentTabs(doc) {
   walk(doc.getTabs());
   if (!out.length) out.push({ id: null, title: doc.getName(), body: doc.getBody(), text: normalizeText(doc.getBody().getText()) });
   return out;
+}
+
+// The main file: the first tab with \documentclass (else the first tab).
+function mainTab(tabs) {
+  for (var i = 0; i < tabs.length; i++) {
+    if (/\\documentclass\b/.test(stripComments(tabs[i].text))) return tabs[i];
+  }
+  return tabs[0];
 }
 
 function normalizeText(text) {
@@ -438,11 +443,88 @@ function openPreview() {
   ui.showModalDialog(HtmlService.createHtmlOutput(html).setWidth(260).setHeight(70), 'GLaTeX 2');
 }
 
+// ---------- Jump from the PDF to the source ----------
+// The preview finds the file and line of a double-clicked spot in the PDF with SyncTeX and
+// asks for it here. A web app cannot move the cursor or scroll the Doc, so the line is
+// flashed instead.
+var FLASH_COLORS = { light: '#fff59d', dark: '#665c00' };
 
+// The tab a compiled file came from, or null (a Drive file, or a tab that is gone).
+function sourceTab(doc, path) {
+  var tabs = documentTabs(doc);
+  var main = mainTab(tabs);
+  if (path === MAIN_FILE) return main;
+  for (var i = 0; i < tabs.length; i++) {
+    if (tabs[i] !== main && tabPath(tabs[i]) === path) return tabs[i];
+  }
+  return null;
+}
 
+function tabBody(doc, tabId) {
+  return tabId ? doc.getTab(tabId).asDocumentTab().getBody() : doc.getBody();
+}
 
+// A body child as an element with text, or null (page break, table of contents, ...).
+function textElement(child) {
+  var T = DocumentApp.ElementType;
+  switch (child.getType()) {
+    case T.PARAGRAPH: return child.asParagraph();
+    case T.LIST_ITEM: return child.asListItem();
+    case T.TABLE: return child.asTable();
+    default: return null;
+  }
+}
 
+// Line `line` (1-based, as in the compiled file) of a tab: the body child that holds it and
+// where the line starts and ends in that child's text. Paragraphs are lines; a Shift+Enter
+// line break inside a paragraph starts a new line too.
+function locateLine(body, line) {
+  var left = line - 1;
+  for (var i = 0; i < body.getNumChildren(); i++) {
+    var el = textElement(body.getChild(i));
+    var parts = normalizeText(el ? el.getText() : '').split('\n');
+    if (left < parts.length) {
+      var start = 0;
+      for (var k = 0; k < left; k++) start += parts[k].length + 1;
+      return { index: i, el: el, start: start, end: start + parts[left].length };
+    }
+    left -= parts.length;
+  }
+  return null;
+}
 
+// Give the line a yellow background for a moment (the preview calls clearSourceFlash after).
+// Returns the tab's id ('' for a Doc without tabs), or null if the file is not a tab here.
+function flashSourceLine(docId, path, line) {
+  clearSourceFlash(docId);
+  var doc = DocumentApp.openById(docId);
+  var tab = sourceTab(doc, path);
+  var at = tab && locateLine(tab.body, line);
+  if (!at) return null;
+  if (at.el && at.end > at.start) {
+    at.el.editAsText().setBackgroundColor(at.start, at.end - 1, FLASH_COLORS[getTheme(docId)] || FLASH_COLORS.light);
+    CacheService.getUserCache().put('glatex-flash:' + docId,
+      JSON.stringify({ tab: tab.id, index: at.index, start: at.start, end: at.end }), 600);
+  }
+  return tab.id || '';
+}
+
+function clearSourceFlash(docId) {
+  var cache = CacheService.getUserCache();
+  var key = 'glatex-flash:' + docId;
+  var saved = cache.get(key);
+  if (!saved) return;
+  cache.remove(key);
+  var f = JSON.parse(saved);
+  try {
+    var body = tabBody(DocumentApp.openById(docId), f.tab);
+    if (f.index >= body.getNumChildren()) return;
+    var el = textElement(body.getChild(f.index));
+    if (!el) return;
+    var end = Math.min(f.end, el.getText().length);   // the line may have been edited since
+    if (end > f.start) el.editAsText().setBackgroundColor(f.start, end - 1, null);
+  } catch (e) { /* the tab was deleted: nothing to clear */ }
+}
 
 // Menu item: give every tab the code-editor look (keeping the current theme), then open the
 // preview tab, which colours the LaTeX and keeps the colours up to date while it is open.

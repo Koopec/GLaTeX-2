@@ -11,6 +11,7 @@ Based on the original GLaTeX by Beyazit Yalcinkaya, Sina Sehlaver and Sena Terzi
 ## Features
 
 - **Preview tab.** The PDF opens in its own browser tab next to the Doc. You can compile, zoom and download.
+- **Find the source.** Double-click a spot in the PDF to see which tab and line it comes from. That line flashes yellow in the Doc.
 - **Errors by location.** Errors are listed with the tab and line they come from, e.g. `Tab "intro", line 12`.
 - **Projects with several files:**
   - Each tab of the Doc is a file: a tab named `intro` is `intro.tex`, and `refs.bib` is `refs.bib`. The main file is the first tab that contains `\documentclass`.
@@ -61,6 +62,12 @@ GLaTeX 2 is a container-bound Apps Script project. The files are in [`add-on/`](
   | Download | Ctrl+D |
   | Zoom | Ctrl+− and Ctrl++ |
   | Search the PDF | Ctrl+F, then Enter / Shift+Enter (or F3) for the next / previous match, Esc to clear |
+  | Find the source of a spot in the PDF | Double-click it |
+
+- **Double-click in the PDF** to find its source (using SyncTeX):
+  - The bar under the toolbar shows the tab and line, e.g. `Tab "intro", line 12`, and the line flashes yellow in the Doc for a few seconds.
+  - The Doc is not scrolled there: a web page cannot move the cursor or scroll the Doc in another tab.
+  - Lines in files from Google Drive (not tabs of this Doc) are only named, not highlighted.
 
 - The ☾/☀ button in the preview, or **Light theme** / **Dark theme** in the menu, switches the Doc's theme.
 
@@ -90,9 +97,9 @@ Under **Tools > Spelling and grammar** you may also want to switch off the check
 
 | Part | Runs on | Role |
 | --- | --- | --- |
-| `Code.gs` | Google's servers | Menus; serves the preview web app (`doGet`); collects the project's files (tabs, Drive files, images) for the compiler, sending only files that changed since the last compile |
+| `Code.gs` | Google's servers | Menus; serves the preview web app (`doGet`); collects the project's files (tabs, Drive files, images) for the compiler, sending only files that changed since the last compile; flashes a source line for the double-click |
 | `Highlight.gs` | Google's servers | Theme and editor look; line-by-line LaTeX and BibTeX syntax highlighting |
-| `preview.html` | Your browser | Runs pdfTeX/BibTeX via Siglum in a Web Worker, converts SVGs with svg2pdf.js, and shows the PDF with pdf.js |
+| `preview.html` | Your browser | Runs pdfTeX/BibTeX via Siglum in a Web Worker, converts SVGs with svg2pdf.js, shows the PDF with pdf.js, and maps a double-click to a source line with SyncTeX |
 
 ## License
 
