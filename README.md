@@ -15,9 +15,10 @@ Based on the original GLaTeX by Beyazit Yalcinkaya, Sina Sehlaver and Sena Terzi
 - **Errors by location.** Errors are listed with the tab and line they come from, e.g. `Tab "intro", line 12`.
 - **Projects with several files:**
   - Each tab of the Doc is a file: a tab named `intro` is `intro.tex`, and `refs.bib` is `refs.bib`. The main file is the first tab that contains `\documentclass`.
-  - `\input`, `\include`, `\subfile`, `\bibliography`, `\usepackage` and `\documentclass` also find files in the Doc's Google Drive folder and its subfolders. These can be Google Docs, `.tex`, `.bib`, `.sty` and `.cls` files, e.g. `\input{chapters/two}` or `\usepackage{styles/mine}`.
+  - `\input`, `\include`, `\subfile`, `\bibliography`, `\usepackage` and `\documentclass` also find files from Google Drive: Google Docs, `.tex`, `.bib`, `.sty` and `.cls` files, e.g. `\input{chapters/two}` or `\usepackage{styles/mine}`.
+  - GLaTeX 2 only sees the Drive files you give it: choose **Extensions > GLaTeX 2 > Add project files from Drive**, open the project folder in the file picker and select its files. Picked files stay available, so this is needed once per file. Files are matched by name; the folder in a path (`chapters/`) is ignored.
 - **Images:**
-  - `\includegraphics` takes PDF, PNG and JPG files from Drive, including subfolders and `\graphicspath`. It also takes Google Drawings, and images inserted into the Doc whose alt text is the file name.
+  - `\includegraphics` takes PDF, PNG and JPG files from Drive (picked as above; `\graphicspath` works). It also takes Google Drawings, and images inserted into the Doc whose alt text is the file name.
   - SVG files are converted to PDF in the browser, including draw.io exports. Both `\includegraphics{x.svg}` and the `svg` package's `\includesvg` work.
 - **Bibliographies.** BibTeX runs automatically. Biber is not available, so use `biblatex` with `backend=bibtex`.
 - **Code-editor look** with light and dark themes:
@@ -35,10 +36,14 @@ GLaTeX 2 is a container-bound Apps Script project. The files are in [`add-on/`](
 2. Create the project files and paste in the contents from `add-on/`:
    - `Code.gs`
    - `Highlight.gs` (add it with **+ > Script**)
-   - `preview.html` (add it with **+ > HTML**)
+   - `preview.html` and `picker.html` (add them with **+ > HTML**)
    - `appsscript.json` (to see this file, enable **Project Settings > Show "appsscript.json" manifest file**)
 
-   The manifest turns on the Google Docs API (the "Docs" advanced service), which sets the page colour.
+   The manifest turns on the Google Docs API (the "Docs" advanced service), which sets the page colour, and the Google Drive API (the "Drive" advanced service), which finds the Drive files you picked.
+   The file picker needs a standard Google Cloud project linked to the script (**Project Settings > Google Cloud Platform project**). In that project:
+   - enable the **Google Picker API** and the **Google Drive API**;
+   - create an API key (**APIs & Services > Credentials > Create credentials > API key**), restrict it to the Google Picker API, and paste it into `PICKER_API_KEY` in `Code.gs`;
+   - put the project's number into `CLOUD_PROJECT_NUMBER` in `Code.gs`.
 3. Deploy the preview as a web app: **Deploy > New deployment > Web app**.
    - Set "Execute as" to **User accessing the web app**.
    - Set "Who has access" to **Anyone with a Google account**.
@@ -91,7 +96,9 @@ Under **Tools > Spelling and grammar** you may also want to switch off the check
   - Google Docs gives scripts no "on edit" event, so the preview tab checks for changes every few seconds. Highlighting only updates while the preview is open, and browsers slow down background tabs.
   - The first colouring of a long document takes a while.
   - Recoloured lines lose bold, italic, underline and highlight colours, which LaTeX ignores anyway.
-- **Sharing:** the preview needs the permissions in `appsscript.json` on first use. A public Google Workspace Marketplace listing would need Google's OAuth verification, because the Drive read-only scope is restricted.
+- **Drive files:** GLaTeX 2 uses the narrow `drive.file` permission, so Drive files must be picked once with **Add project files from Drive**. If two picked files have the same name, the most recently changed one is used.
+  - Google's file picker needs third-party cookies for Google. If it says *"Can't access your Google Account"*, allow them, e.g. in Chrome add `[*.]google.com` and `[*.]googleusercontent.com` under `chrome://settings/cookies` → *Allowed to use third-party cookies*, then reload the Doc. In Firefox, turn off Enhanced Tracking Protection for `docs.google.com`; in Brave, turn off Shields for it. Incognito windows always block these cookies.
+- **Sharing:** the preview needs the permissions in `appsscript.json` on first use. A public Google Workspace Marketplace listing needs Google's OAuth verification, because the Docs scope is sensitive.
 
 ## How it works
 
@@ -99,6 +106,7 @@ Under **Tools > Spelling and grammar** you may also want to switch off the check
 | --- | --- | --- |
 | `Code.gs` | Google's servers | Menus; serves the preview web app (`doGet`); collects the project's files (tabs, Drive files, images) for the compiler, sending only files that changed since the last compile; flashes a source line for the double-click |
 | `Highlight.gs` | Google's servers | Theme and editor look; line-by-line LaTeX and BibTeX syntax highlighting |
+| `picker.html` | Your browser (Docs dialog) | Google's file picker for giving GLaTeX 2 access to Drive files |
 | `preview.html` | Your browser | Runs pdfTeX/BibTeX via Siglum in a Web Worker, converts SVGs with svg2pdf.js, shows the PDF with pdf.js, and maps a double-click to a source line with SyncTeX |
 
 ## License

@@ -16,7 +16,7 @@
 
 <main class="wrap">
   <h1>Privacy policy</h1>
-  <p class="muted">Effective December 18, 2026</p>
+  <p class="muted">Effective December 23, 2026</p>
 
   <p>GLaTeX 2 is a Google Docs add-on that compiles LaTeX documents to PDF. This policy explains what data GLaTeX 2 accesses, how it is used, and what is stored. In short: <b>GLaTeX 2 has no server of its own. Your documents are only processed by Google Apps Script under your own Google account and by your own browser. Nothing is collected, sold or shared.</b></p>
 
@@ -29,9 +29,9 @@
       <td>See, edit, create and delete your Google Docs documents</td>
     </tr>
     <tr>
-      <td>Other Google Docs and files that your LaTeX source refers to by name (with <code>\input</code>, <code>\include</code>, <code>\bibliography</code>, <code>\usepackage</code>, <code>\includegraphics</code> and similar), looked up in the Doc's Google Drive folder and its subfolders</td>
+      <td>Google Drive files that <b>you select</b> for GLaTeX 2 in the Google file picker (<b>Extensions &gt; GLaTeX 2 &gt; Add project files from Drive</b>), when your LaTeX source refers to them by name (with <code>\input</code>, <code>\include</code>, <code>\bibliography</code>, <code>\usepackage</code>, <code>\includegraphics</code> and similar). GLaTeX 2 cannot see any other files in your Drive.</td>
       <td>These are parts of your LaTeX project, like chapters, bibliographies, style files and images</td>
-      <td>See and download your Google Drive files (read-only); Google Docs (for referenced Docs)</td>
+      <td>See, edit, create and delete only the specific Google Drive files you use with this app (GLaTeX 2 only reads them); Google Docs (for referenced Docs)</td>
     </tr>
     <tr>
       <td>The formatting of the Doc (fonts, text colours, page colour and margins)</td>
@@ -39,7 +39,11 @@
       <td>See, edit, create and delete your Google Docs documents</td>
     </tr>
   </table>
-  <p>GLaTeX 2 also uses the "Display and run third-party web content in prompts and sidebars inside Google applications" permission to show its menu and the dialog that opens the preview.</p>
+  <p>GLaTeX 2 also uses these permissions:</p>
+  <ul>
+    <li>"Display and run third-party web content in prompts and sidebars inside Google applications": to show its menu, the file picker and the dialog that opens the preview.</li>
+    <li>"Connect to an external service": to download the content of the Drive files you selected from the Google Drive API (googleapis.com). GLaTeX 2 connects to no other service with your data.</li>
+  </ul>
 
   <h2>How the data is processed</h2>
   <ul>
@@ -62,6 +66,16 @@
     <li><b>Your browser</b> caches the TeX engine, fonts and LaTeX packages, so later compiles are faster. These are program files, not your data. You can delete them by clearing site data for script.google.com.</li>
   </ul>
 
+  <h2>How your data is protected</h2>
+  <ul>
+    <li><b>Least access.</b> GLaTeX 2 can only open the Google Doc you use it in and the Drive files you select in the file picker. It never asks for access to your whole Google Drive.</li>
+    <li><b>Encryption in transit.</b> All data moves only over encrypted HTTPS (TLS) connections: between Google's servers and Apps Script, and between Apps Script and your browser. The GLaTeX 2 website is also served over HTTPS only.</li>
+    <li><b>No storage outside Google and your browser.</b> GLaTeX 2 has no server or database of its own. Your documents are only processed in memory: by GLaTeX 2's Apps Script code on Google's infrastructure, under your own account, and in your own browser tab. They are never written to storage controlled by the developer.</li>
+    <li><b>Access control.</b> The add-on's code runs as you ("execute as the user accessing"), so it only gets what your own Google account is allowed to open. Others cannot use GLaTeX 2 to reach your files. The developer has no access to your data or to your account.</li>
+    <li><b>Short-lived technical cache only.</b> The Apps Script cache described above holds no document text or images. It is private to your account and is deleted automatically after at most 6 hours.</li>
+    <li><b>You stay in control.</b> You can revoke GLaTeX 2's access to your account, and with it to every selected file, at any time (see "Removing access" below).</li>
+  </ul>
+
   <h2>Third-party services</h2>
   <p>The preview tab downloads program files from these content delivery networks:</p>
   <ul>
@@ -72,9 +86,10 @@
 
   <h2>Google API Services User Data Policy</h2>
   <p>GLaTeX 2's use and transfer of information received from Google APIs adheres to the <a href="https://developers.google.com/terms/api-services-user-data-policy">Google API Services User Data Policy</a>, including the Limited Use requirements. Data from Google APIs is used only to provide GLaTeX 2's features to you. It is not transferred to others, used for advertising, or read by humans.</p>
+  <p><b>No AI or machine learning.</b> GLaTeX 2 does not use data from Google Workspace APIs (your Docs, Drive files or any other Google user data) to develop, improve or train generalised or non-personalised AI or machine learning models, and does not share it with anyone for that purpose.</p>
 
   <h2>Removing access</h2>
-  <p>You can remove GLaTeX 2 at any time in Google Docs under <b>Extensions &gt; Add-ons &gt; Manage add-ons</b>. You can also revoke its access at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Since GLaTeX 2 stores no data, there is nothing else to delete.</p>
+  <p>You can remove GLaTeX 2 at any time in Google Docs under <b>Extensions &gt; Add-ons &gt; Manage add-ons</b>. You can also revoke its access, including its access to the Drive files you selected, at <a href="https://myaccount.google.com/permissions">myaccount.google.com/permissions</a>. Since GLaTeX 2 stores no data, there is nothing else to delete.</p>
 
   <h2>Children</h2>
   <p>GLaTeX 2 is not directed at children under 13 and does not knowingly process their data beyond what is described above.</p>

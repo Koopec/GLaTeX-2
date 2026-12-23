@@ -364,12 +364,14 @@
       if (sources.length) {
         hint += 'Files not found: ' + sources.join(', ') + '\n' +
           'Add a tab with that name (e.g. a tab "intro" for intro.tex, "refs.bib" for refs.bib), ' +
-          'or put a Google Doc or file with that name in the same Google Drive folder as this Doc.\n\n';
+          'or give GLaTeX 2 access to the Google Doc or file with that name in the Doc: ' +
+          'Extensions > GLaTeX 2 > Add project files from Drive.\n\n';
       }
       if (images.length) {
         hint += 'Images not found: ' + images.join(', ') + '\n' +
-          'Put the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the same Google Drive folder as this Doc, ' +
-          'or insert the image into the Doc and set its alt text to the name.\n\n';
+          'Give GLaTeX 2 access to the file (PDF, PNG, JPG or SVG, or a Google Drawing) in the Doc: ' +
+          'Extensions > GLaTeX 2 > Add project files from Drive. ' +
+          'Or insert the image into the Doc and set its alt text to the name.\n\n';
       }
       return hint;
     }

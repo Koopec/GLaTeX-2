@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <style>
+    body { margin: 0; font: 13px/1.4 sans-serif; color: #222; }
+    #info { padding: 10px 14px; }
+    #info p { margin: 0 0 6px; }
+    #missing { font-family: monospace; }
+    .note { color: #666; font-size: 12px; }
+    #result { padding: 10px 14px; display: none; }
+    button {
+      margin-top: 8px; padding: 6px 16px; border: 0; border-radius: 16px;
+      background: #333; color: #fff; font: inherit; cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="info">
+    <p>Select the files of your LaTeX project: chapters, <code>.bib</code>, <code>.sty</code>/<code>.cls</code> files and images.
+       Open the project's folder and select all its files (Ctrl+A or Shift+click).
+       GLaTeX 2 can only read the files you select here.</p>
+    <p id="missingLine" style="display:none">Missing in the last compile: <span id="missing"></span></p>
+    <p class="note">If the picker says <i>"Can't access your Google Account"</i>, your browser blocks third-party cookies
+       for the picker. Allow them for Google, e.g. in Chrome add <code>[*.]google.com</code> and
+       <code>[*.]googleusercontent.com</code> under <code>chrome://settings/cookies</code> &gt; Allowed to use third-party cookies,
+       then reload the Doc. Incognito windows always block them.</p>
+  </div>
+  <div id="result">
+    <p id="resultText"></p>
+    <p class="note" id="resultNote" style="display:none">If the picker said <i>"Can't access your Google Account"</i>, your browser blocks
+       third-party cookies for it. Allow them for Google, e.g. in Chrome add <code>[*.]google.com</code> and
+       <code>[*.]googleusercontent.com</code> under <code>chrome://settings/cookies</code> &gt; Allowed to use third-party cookies,
+       then reload the Doc. Incognito windows always block them.</p>
+    <button onclick="google.script.host.close()">Close</button>
+    <button onclick="showPicker()">Add more files</button>
+  </div>
+
+  <script>
+    var config = null;
+
+    function fail(message, cookieHelp) {
+      document.getElementById('info').style.display = 'none';
+      document.getElementById('result').style.display = 'block';
+      document.getElementById('resultText').textContent = message;
+      document.getElementById('resultNote').style.display = cookieHelp ? '' : 'none';
+    }
+
+    function showPicker() {
+      document.getElementById('result').style.display = 'none';
+      var view = new google.picker.DocsView(google.picker.ViewId.DOCS)
+        .setIncludeFolders(true)
+        .setSelectFolderEnabled(false)
+        .setMode(google.picker.DocsViewMode.LIST);
+      var picker = new google.picker.PickerBuilder()
+        .addView(view)
+        .addView(new google.picker.DocsView(google.picker.ViewId.DOCS).setEnableDrives(true).setIncludeFolders(true))
+        .enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+        .enableFeature(google.picker.Feature.SUPPORT_DRIVES)
+        .hideTitleBar()
+        .setOAuthToken(config.token)
+        .setDeveloperKey(config.apiKey)
+        .setAppId(config.appId)
+        .setOrigin(google.script.host.origin)
+        .setSize(800, 460)
+        .setCallback(picked)
+        .build();
+      picker.setVisible(true);
+    }
+
+    function picked(data) {
+      var action = data[google.picker.Response.ACTION];
+      if (action === google.picker.Action.PICKED) {
+        var docs = data[google.picker.Response.DOCUMENTS] || [];
+        var names = docs.map(function (d) { return d[google.picker.Document.NAME]; });
+        fail(names.length + ' file' + (names.length === 1 ? '' : 's') + ' added: ' + names.join(', ') +
+          '. Compile again in the preview tab.');
+      } else if (action === google.picker.Action.CANCEL) {
+        // Also shown when the picker could not load (e.g. blocked cookies): keep the help visible.
+        fail('No files were added.', true);
+      }
+    }
+
+    function onApiLoad() {
+      gapi.load('picker', { callback: function () {
+        google.script.run
+          .withSuccessHandler(function (c) {
+            config = c;
+            if (!c.apiKey) { fail('The file picker is not set up: PICKER_API_KEY in Code.gs is empty.'); return; }
+            if (c.missing.length) {
+              document.getElementById('missing').textContent = c.missing.join(', ');
+              document.getElementById('missingLine').style.display = '';
+            }
+            showPicker();
+          })
+          .withFailureHandler(function (err) { fail('Could not open the file picker: ' + (err && err.message || err)); })
+          .getPickerConfig();
+      }});
+    }
+  </script>
+  <script src="https://apis.google.com/js/api.js?onload=onApiLoad"></script>
+</body>
+</html>

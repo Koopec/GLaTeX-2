@@ -25,9 +25,11 @@ function doGet(e) {
 //   * the tabs of this Doc: each tab is a file named after its title ("intro" -> intro.tex,
 //     "refs.bib" -> refs.bib, "mystyle.sty" -> mystyle.sty). The main file is the first tab
 //     that contains \documentclass.
-//   * the Doc's Google Drive folder: \input{chapter2} also finds a Google Doc named
-//     "chapter2" or "chapter2.tex", or an uploaded chapter2.tex file; likewise .bib/.sty/.cls
-//     files and images (see below). Paths like \input{chapters/intro} look in subfolders.
+//   * Google Drive files the user gave GLaTeX 2 access to with the file picker
+//     (Extensions > GLaTeX 2 > Add project files from Drive): \input{chapter2} also finds a
+//     Google Doc named "chapter2" or "chapter2.tex", or an uploaded chapter2.tex file; likewise
+//     .bib/.sty/.cls files and images (see below). GLaTeX 2 only asks for the drive.file
+//     permission, so it cannot see any other Drive files; files are matched by name.
 // Files are found by following \input, \include, \subfile, \bibliography, \addbibresource,
 // \usepackage, \documentclass and \includegraphics from the main file.
 
@@ -52,13 +54,14 @@ function getProject(docId, known) {
   var ctx = {
     docId: docId, known: known || {}, tabs: tabs, main: main,
     files: {}, labels: {}, missing: [], seen: {},
-    folders: {},            // 'dir/' -> Drive folder (null = not found)
+    drive: {},              // file name -> Drive files with that name (see driveFiles)
     inline: null,           // images pasted into the Doc, by alt text
-    localStyles: null,      // .sty/.cls files in the Drive folder, by name
+    localStyles: null,      // .sty/.cls files from Drive, by name
     graphicsPaths: graphicsPaths(main.text)   // folders from \graphicspath{{figures/}...}
   };
   ctx.labels[MAIN_FILE] = tabLabel(main);
   scanSource(ctx, main.text);
+  rememberMissing(docId, ctx.missing);   // shown in the file picker dialog
   return {
     mainSource: main.text,
     mainLabel: tabs.length > 1 ? tabLabel(main) : null,
@@ -199,46 +202,42 @@ function findTab(ctx, path) {
   return null;
 }
 
-// A source file in the Doc's Drive folder: a Google Doc named "x" or "x.tex", or a file "x.tex".
+// A source file from Drive: a Google Doc named "x" or "x.tex", or a file "x.tex".
 function findDriveText(ctx, ref) {
   var slash = ref.path.lastIndexOf('/');
-  var dir = slash >= 0 ? ref.path.slice(0, slash + 1) : '';
   var name = ref.path.slice(slash + 1);
   var bare = name.slice(0, -textExt(name).length);
 
-  if ((ref.kind === 'sty' || ref.kind === 'cls') && !dir) {
+  if ((ref.kind === 'sty' || ref.kind === 'cls') && slash < 0) {
     // A plain \usepackage{name} is mostly a TeX Live package: look for a local copy with one
-    // search of the main folder instead of one per package. A name with a folder
-    // (\usepackage{styles/mine}) is always a project file and is looked up below.
+    // search instead of one per package. A name with a folder (\usepackage{styles/mine}) is
+    // always a project file and is looked up below.
     var styles = localStyles(ctx);
-    return styles[name] ? driveText(ctx, styles[name], ref.path) : null;
+    return styles[name] ? driveText(styles[name], ref.path) : null;
   }
-  var folder = driveFolder(ctx, dir);
-  if (!folder) return null;
   var names = [name, bare];
+  driveFiles(ctx, names);   // one search for both
   for (var n = 0; n < names.length; n++) {
-    var matches = byName(folder.getFilesByName(names[n]), names[n]);
+    var matches = driveFiles(ctx, names[n]);
     for (var f = 0; f < matches.length; f++) {
       var file = matches[f];
-      if (file.getId() === ctx.docId) continue;
-      var mime = file.getMimeType();
-      if (mime === MimeType.GOOGLE_DOCS || (names[n] === name && mime.indexOf('application/vnd.google-apps') !== 0)) {
-        return driveText(ctx, file, ref.path);
+      if (file.mimeType === GOOGLE_DOCS || (names[n] === name && file.mimeType.indexOf('application/vnd.google-apps') !== 0)) {
+        return driveText(file, ref.path);
       }
     }
   }
   return null;
 }
 
-function driveText(ctx, file, path) {
-  var isDoc = file.getMimeType() === MimeType.GOOGLE_DOCS;
+function driveText(file, path) {
+  var isDoc = file.mimeType === GOOGLE_DOCS;
   return {
     path: path,
-    label: (isDoc ? 'Doc "' : 'File "') + file.getName() + '"',
-    version: file.getId() + ':' + file.getLastUpdated().getTime(),
+    label: (isDoc ? 'Doc "' : 'File "') + file.name + '"',
+    version: driveVersion(file),
     text: function () {
-      if (!isDoc) return normalizeText(file.getBlob().getDataAsString('UTF-8'));
-      return documentTabs(DocumentApp.openById(file.getId()))[0].text;
+      if (!isDoc) return normalizeText(driveDownload(file.id).getDataAsString('UTF-8'));
+      return documentTabs(DocumentApp.openById(file.id))[0].text;
     }
   };
 }
@@ -246,50 +245,16 @@ function driveText(ctx, file, path) {
 function localStyles(ctx) {
   if (ctx.localStyles) return ctx.localStyles;
   ctx.localStyles = {};
-  var folder = driveFolder(ctx, '');
-  if (!folder) return ctx.localStyles;
-  var it = folder.searchFiles("title contains '.sty' or title contains '.cls'");
-  while (it.hasNext()) {
-    var file = it.next();
-    ctx.localStyles[file.getName()] = file;
-  }
+  driveSearch("(name contains '.sty' or name contains '.cls')").forEach(function (file) {
+    if (!(file.name in ctx.localStyles)) ctx.localStyles[file.name] = file;
+  });
   return ctx.localStyles;
-}
-
-// Drive matches names without regard to case, so getFilesByName('combinedShare.png') also
-// returns combinedshare.png. TeX (on Linux, Overleaf) is case-sensitive: put exact matches
-// first, and other-case matches after them (for projects that relied on Windows/macOS).
-function byName(iterator, name) {
-  var exact = [], other = [];
-  while (iterator.hasNext()) {
-    var item = iterator.next();
-    (item.getName() === name ? exact : other).push(item);
-  }
-  return exact.concat(other);
-}
-
-// The Drive folder for a path prefix like 'chapters/figures/' ('' = the Doc's own folder).
-function driveFolder(ctx, dir) {
-  if (dir in ctx.folders) return ctx.folders[dir];
-  var folder;
-  if (!dir) {
-    var parents = DriveApp.getFileById(ctx.docId).getParents();
-    folder = parents.hasNext() ? parents.next() : null;   // e.g. a Doc shared with you has none
-  } else {
-    var parts = dir.slice(0, -1).split('/');
-    var name = parts.pop();
-    var parent = driveFolder(ctx, parts.length ? parts.join('/') + '/' : '');
-    var sub = parent && name !== '.' ? byName(parent.getFoldersByName(name), name) : [];
-    folder = name === '.' ? parent : (sub[0] || null);
-  }
-  ctx.folders[dir] = folder;
-  return folder;
 }
 
 // Images are looked up, in this order:
 //   1. images inserted in any tab of the Doc whose alt text is the name ("plot" or "plot.png")
-//   2. files in the Doc's Drive folder, e.g. \includegraphics{figures/plot} finds
-//      figures/plot.pdf|png|jpg|jpeg|svg next to the Doc; Google Drawings are exported as PDF.
+//   2. Drive files GLaTeX 2 has access to, e.g. \includegraphics{figures/plot} finds a file
+//      plot.pdf|png|jpg|jpeg|svg; Google Drawings are exported as PDF.
 function addImage(ctx, ref, quiet) {
   if (ctx.inline === null) {
     ctx.inline = {};
@@ -384,15 +349,13 @@ function findDriveImage(ctx, ref) {
   var slash = ref.lastIndexOf('/');
   var dir = slash >= 0 ? ref.slice(0, slash + 1).replace(/^\.\//, '') : '';
   var name = ref.slice(slash + 1);
-  var folder = driveFolder(ctx, dir);
-  if (!folder) return null;
   var candidates = graphicsExt(name) ? [name]
     : GRAPHICS_EXTS.map(function (e) { return name + e; }).concat([name]);
+  driveFiles(ctx, candidates);   // one search for all candidates
   for (var c = 0; c < candidates.length; c++) {
-    var matches = byName(folder.getFilesByName(candidates[c]), candidates[c]);
+    var matches = driveFiles(ctx, candidates[c]);
     for (var f = 0; f < matches.length; f++) {
-      var file = matches[f];
-      var found = driveImage(file, dir + candidates[c]);
+      var found = driveImage(matches[f], dir + candidates[c]);
       if (found) return found;
     }
   }
@@ -400,16 +363,109 @@ function findDriveImage(ctx, ref) {
 }
 
 function driveImage(file, path) {
-  var mime = file.getMimeType();
-  var version = function () { return file.getId() + ':' + file.getLastUpdated().getTime(); };
-  if (mime === MimeType.GOOGLE_DRAWINGS) {
+  var version = function () { return driveVersion(file); };
+  if (file.mimeType === GOOGLE_DRAWINGS) {
     return { path: stripGraphicsExt(path) + '.pdf', version: version,
-             blob: function () { return file.getAs(MimeType.PDF); } };
+             blob: function () { return driveDownload(file.id, 'application/pdf'); } };
   }
-  if (mime === MimeType.PDF || mime === MimeType.PNG || mime === MimeType.JPEG || mime === 'image/svg+xml') {
-    return { path: path, version: version, blob: function () { return file.getBlob(); } };
+  if (['application/pdf', 'image/png', 'image/jpeg', 'image/svg+xml'].indexOf(file.mimeType) >= 0) {
+    return { path: path, version: version, blob: function () { return driveDownload(file.id); } };
   }
   return null;
+}
+
+// ---------- Google Drive ----------
+// GLaTeX 2 uses the drive.file permission: it can only see Drive files the user picked for it
+// (with the file picker below) or that it created. Searches therefore only return those files.
+// The Advanced Drive service (Drive API v3) lists them; contents are downloaded with
+// UrlFetchApp, as DriveApp would need access to all of the user's Drive.
+var GOOGLE_DOCS = 'application/vnd.google-apps.document';
+var GOOGLE_DRAWINGS = 'application/vnd.google-apps.drawing';
+var DRIVE_FIELDS = 'nextPageToken,files(id,name,mimeType,modifiedTime)';
+
+// Drive files (that GLaTeX 2 may read) matching a query, most recently changed first.
+function driveSearch(query) {
+  var files = [], token = null;
+  do {
+    var params = {
+      q: query + ' and trashed = false', fields: DRIVE_FIELDS, pageSize: 100,
+      orderBy: 'modifiedTime desc', supportsAllDrives: true, includeItemsFromAllDrives: true
+    };
+    if (token) params.pageToken = token;
+    var res = Drive.Files.list(params);
+    files = files.concat(res.files || []);
+    token = res.nextPageToken;
+  } while (token && files.length < 500);
+  return files;
+}
+
+// Files named `name`. Drive matches names without regard to case, so a search for
+// combinedShare.png also finds combinedshare.png. TeX (on Linux, Overleaf) is case-sensitive:
+// put exact matches first, and other-case matches after them (for projects that relied on
+// Windows/macOS). The Doc itself is left out.
+// `names` may also be a list: then all of them are looked up with one search.
+function driveFiles(ctx, names) {
+  var list = [].concat(names).filter(function (n) { return !(n in ctx.drive); });
+  if (list.length) {
+    var quote = function (n) { return "'" + n.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'"; };
+    var query = list.map(function (n) { return 'name = ' + quote(n); }).join(' or ');
+    var found = driveSearch(list.length > 1 ? '(' + query + ')' : query)
+      .filter(function (f) { return f.id !== ctx.docId; });
+    list.forEach(function (n) {
+      var same = found.filter(function (f) { return f.name.toLowerCase() === n.toLowerCase(); });
+      ctx.drive[n] = same.filter(function (f) { return f.name === n; })
+        .concat(same.filter(function (f) { return f.name !== n; }));
+    });
+  }
+  return typeof names === 'string' ? ctx.drive[names] : null;
+}
+
+function driveVersion(file) {
+  return file.id + ':' + file.modifiedTime;
+}
+
+// A file's content as a blob; Google files (Drawings) are exported as `exportType`.
+function driveDownload(id, exportType) {
+  var url = 'https://www.googleapis.com/drive/v3/files/' + encodeURIComponent(id) +
+    (exportType ? '/export?mimeType=' + encodeURIComponent(exportType) : '?alt=media&supportsAllDrives=true');
+  var res = UrlFetchApp.fetch(url, {
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
+  });
+  if (res.getResponseCode() !== 200) {
+    throw new Error('Could not download a file from Google Drive (HTTP ' + res.getResponseCode() + ').');
+  }
+  return res.getBlob();
+}
+
+// ---------- File picker ----------
+// Menu item: let the user pick the project's Drive files (chapters, .bib/.sty files, images).
+// Picked files stay readable for GLaTeX 2 until the user removes its access.
+// The picker needs an API key and the Cloud project number of this script's Cloud project:
+// Google Cloud console > APIs & Services > Credentials > Create credentials > API key,
+// restricted to the Google Picker API.
+var PICKER_API_KEY = '';
+var CLOUD_PROJECT_NUMBER = '743903218986';
+
+function addProjectFiles() {
+  var html = HtmlService.createHtmlOutputFromFile('picker').setWidth(820).setHeight(560);
+  DocumentApp.getUi().showModalDialog(html, 'Add project files from Google Drive');
+}
+
+// For picker.html: what it needs to show the picker, and the files the last compile missed.
+function getPickerConfig() {
+  var docId = DocumentApp.getActiveDocument().getId();
+  var missing = CacheService.getUserCache().get('glatex-missing:' + docId);
+  return {
+    token: ScriptApp.getOAuthToken(), apiKey: PICKER_API_KEY, appId: CLOUD_PROJECT_NUMBER,
+    missing: missing ? JSON.parse(missing) : []
+  };
+}
+
+function rememberMissing(docId, missing) {
+  var names = missing.map(function (m) { return m.path; });
+  try {
+    CacheService.getUserCache().put('glatex-missing:' + docId, JSON.stringify(names.slice(0, 50)), 21600);
+  } catch (e) { /* too long: the dialog just shows no list */ }
 }
 
 // The web app's address, from Deploy > Manage deployments > Web app URL (ends in /exec).
@@ -771,7 +827,7 @@ function onOpen(e) {
   envs.addItem("titlepage", "envTitlePage");
   envs.addItem("verbatim", "envVerbatim");
   envs.addItem("verse", "envVerse");
-  ui.createAddonMenu().addItem('Start GLaTeX 2', 'startGLaTeX').addItem('Open preview', 'openPreview').addSeparator().addItem('Light theme', 'lightTheme').addItem('Dark theme', 'darkTheme').addSeparator().addSubMenu(symDict).addSubMenu(envs).addToUi();
+  ui.createAddonMenu().addItem('Start GLaTeX 2', 'startGLaTeX').addItem('Open preview', 'openPreview').addItem('Add project files from Drive…', 'addProjectFiles').addSeparator().addItem('Light theme', 'lightTheme').addItem('Dark theme', 'darkTheme').addSeparator().addSubMenu(symDict).addSubMenu(envs).addToUi();
 }
 
 function onInstall(e) {
